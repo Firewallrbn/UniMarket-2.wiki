@@ -90,7 +90,7 @@ Durante la evolución del sistema se aplicaron los siguientes principios:
 
 A continuación se presenta el diagrama general del sistema:
 
-*(Insertar aquí el diagrama de arquitectura general del sistema)*
+![Diagrama de Contenedores](imagenes/diagrama-contenedores.png)
 
 Se recomienda incluir:
 

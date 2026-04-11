@@ -58,6 +58,8 @@ Responsabilidades:
 
 A continuación se describe el flujo completo de interacción entre los servicios:
 
+![Diagrama de Secuencia](imagenes/diagrama-secuencia.png)
+
 1. El cliente (frontend) envía una solicitud para crear una venta.  
 2. El microservicio de ventas recibe la solicitud.  
 3. El servicio de ventas realiza una llamada al microservicio de usuarios para verificar si el usuario existe.  

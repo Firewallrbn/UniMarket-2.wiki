@@ -25,6 +25,8 @@ El sistema está compuesto por múltiples componentes desacoplados que interact�
 ### Frontend (Cliente Web)
 Interfaz de usuario que permite la interacción con los servicios del sistema.
 
+![Frontend UniMarket](imagenes/front.jpeg)
+
 ### Microservicio de Usuarios
 Encargado de gestionar la información de los usuarios, incluyendo validación y perfiles.
 
