@@ -92,13 +92,7 @@ A continuación se presenta el diagrama general del sistema:
 
 ![Diagrama de Contenedores](imagenes/diagrama-contenedores.png)
 
-Se recomienda incluir:
 
-- Cliente (Frontend)  
-- Microservicio de Ventas  
-- Microservicio de Usuarios  
-- Comunicación REST entre servicios  
-- Herramientas de observabilidad (opcional en este diagrama)  
 
 ---
 
