@@ -82,8 +82,6 @@ A continuación se presentan las secciones que documentan la evolución del sist
 - [[Resiliencia del Sistema]]  
 - [[Observabilidad]]  
 - [[Seguridad]]  
-- [[Evidencias]]  
-- [[Diagramas Arquitectónicos]]  
 
 ---
 
