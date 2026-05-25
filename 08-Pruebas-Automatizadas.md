@@ -1,4 +1,4 @@
-# 🧪 Pruebas Automatizadas
+# :test_tube: Pruebas Automatizadas
 
 > **Módulo:** Diseño y Arquitectura de Software — UniMarket-2 (Entrega 3)
 
@@ -39,7 +39,7 @@ graph TB
 | **`JwtUtilTest`** | 7 | Generación de token, extracción de username, validación, token corrupto, token vacío, clave corta, múltiples usuarios |
 | **`VentasControllerTest`** | 6 | Venta con perfil Entrepreneur/Scholarship/Standard (mock de UsuarioClientService), Circuit Breaker activo→503, perfil null→fallback, historial |
 
-**Total ventas: ~29 tests unitarios**
+**Total ventas: \~29 tests unitarios**
 
 ### 2.2 Microservicio de Usuarios (`unimarket-usuarios`)
 
@@ -56,7 +56,7 @@ graph TB
 Las pruebas autónomas simulan el servicio de usuarios para validar la resiliencia **sin infraestructura real**:
 
 | Test (`UsuarioClientServiceIT.java`) | Escenario simulado | Comportamiento esperado |
-|--------------------------------------|--------------------|------------------------|
+|--------------------------------------|--------------------|-------------------------|
 | `testVerificarExistenciaExitoso` | WireMock responde 200 → `true` | Retorna `true` sin retry |
 | `testVerificarExistenciaConFallback503` | WireMock responde 503 | Retry 3x → Fallback retorna `true` |
 | `testVerificarExistenciaConFallback500` | WireMock responde 500 | Fallback retorna `true` |
@@ -73,7 +73,7 @@ Las pruebas autónomas simulan el servicio de usuarios para validar la resilienc
 La colección `postman/UniMarket-API.postman_collection.json` contiene **18 pruebas automatizadas** que cubren todos los endpoints del sistema:
 
 | Grupo | Endpoints testeados | Validaciones |
-|-------|---------------------|-------------|
+|-------|---------------------|--------------|
 | **Autenticación** | `GET /api/auth/token` | Status 200, presencia de campo `jwt`, token no vacío |
 | **Ventas** | `POST /api/ventas/crear` | Venta exitosa con JWT, cálculo correcto de comisión, rechazo sin token |
 | **Catálogo** | `GET /api/productos/catalogo` | Retorna array, contiene productos de ambas fábricas |
@@ -105,8 +105,8 @@ VUs (usuarios virtuales)
 
 ### Grupos de prueba por iteración:
 
-| # | Grupo | Endpoint | Validación |
-|---|-------|----------|------------|
+| \# | Grupo | Endpoint | Validación |
+|----|-------|----------|------------|
 | 1 | Autenticación JWT | `GET /api/auth/token` | Status 200, token presente |
 | 2 | Crear Venta (JWT) | `POST /api/ventas/crear` | Status 200, `montoFinal` presente |
 | 3 | Catálogo | `GET /api/productos/catalogo` | Status 200, retorna array |
@@ -117,11 +117,11 @@ VUs (usuarios virtuales)
 
 | Métrica | Umbral | Significado |
 |---------|--------|-------------|
-| `http_req_duration` | p95 < 2000ms | El 95% de las peticiones responden en menos de 2s |
-| `errors` | rate < 0.1 | Menos del 10% de peticiones fallan |
-| `auth_duration` | p95 < 1000ms | Autenticación rápida |
-| `venta_duration` | p95 < 2000ms | Creación de venta aceptable |
-| `catalogo_duration` | p95 < 1500ms | Consulta de catálogo ágil |
+| `http_req_duration` | p95 \< 2000ms | El 95% de las peticiones responden en menos de 2s |
+| `errors` | rate \< 0.1 | Menos del 10% de peticiones fallan |
+| `auth_duration` | p95 \< 1000ms | Autenticación rápida |
+| `venta_duration` | p95 \< 2000ms | Creación de venta aceptable |
+| `catalogo_duration` | p95 \< 1500ms | Consulta de catálogo ágil |
 
 ---
 
@@ -129,8 +129,8 @@ VUs (usuarios virtuales)
 
 El archivo `cypress/e2e/unimarket.cy.js` contiene **8 casos de prueba** que simulan la interacción de un usuario real con el frontend:
 
-| # | Caso de prueba | Qué verifica |
-|---|----------------|-------------|
+| \# | Caso de prueba | Qué verifica |
+|----|----------------|--------------|
 | 1 | Carga del dashboard | El título y elementos principales se renderizan |
 | 2 | Panel de autenticación | El formulario JWT es visible e interactivo |
 | 3 | Catálogo de productos | Se muestran productos del Abstract Factory |
@@ -151,10 +151,7 @@ El archivo `cypress/e2e/unimarket.cy.js` contiene **8 casos de prueba** que simu
 | `unimarket-ventas` | JaCoCo 0.8.12 | ≥ 70% líneas | `test` → `jacoco-check` |
 | `unimarket-usuarios` | JaCoCo 0.8.12 | ≥ 90% líneas | `test` → `jacoco-check` |
 
-Si la cobertura cae por debajo del 80%, **el build de Maven falla** — esto actúa como quality gate antes de que el código llegue a los stages posteriores del pipeline.
-<img width="800" height="109" alt="7c90b1ac-0683-46e0-9de1-78036bd1cd20" src="https://github.com/user-attachments/assets/760a8085-8d04-460e-938e-87c0dbbadc32" />
-<img width="800" height="104" alt="1435cff9-10f0-4a14-a5cc-6fe16f8226d1" src="https://github.com/user-attachments/assets/4de45119-410b-4593-95e0-43444540be64" />
-![JaCoCo - Cobertura exitosa 80%](imagenes/jacocoExito80porciento.png)
+Si la cobertura cae por debajo del 80%, **el build de Maven falla** — esto actúa como quality gate antes de que el código llegue a los stages posteriores del pipeline. ![7c90b1ac-0683-46e0-9de1-78036bd1cd20](https://github.com/user-attachments/assets/760a8085-8d04-460e-938e-87c0dbbadc32){width="800" height="109"}  ![JaCoCo - Cobertura exitosa 80%](imagenes/jacocoExito80porciento.png)
 
 Los reportes HTML de JaCoCo se almacenan como artefactos del pipeline en `target/site/jacoco/`.
 
@@ -164,10 +161,11 @@ Los reportes HTML de JaCoCo se almacenan como artefactos del pipeline en `target
 
 | Tipo de prueba | Herramienta | Cantidad | Integrada en CI |
 |----------------|-------------|----------|-----------------|
-| Unitarias | JUnit 5 + Mockito | ~40 | ✅ Stage `test` |
-| Integración | WireMock + SpringBootTest | 6 | ✅ Stage `test` |
-| API | Postman + Newman | 18 | ✅ Stage `integration` |
-| Carga | k6 | 5 grupos | ✅ Stage `integration` |
-| E2E / GUI | Cypress 13.6 | 8 | ✅ Stage `integration` |
-| Cobertura | JaCoCo | ≥80% | ✅ Stage `test` |
-| **Total** | | **~77 validaciones** | |
+| Unitarias | JUnit 5 + Mockito | \~40 | :white_check_mark: Stage `test` |
+| Integración | WireMock + SpringBootTest | 6 | :white_check_mark: Stage `test` |
+| API | Postman + Newman | 18 | :white_check_mark: Stage `integration` |
+| Carga | k6 | 5 grupos | :white_check_mark: Stage `integration` |
+| E2E / GUI | Cypress 13.6 | 8 | :white_check_mark: Stage `integration` |
+| Cobertura | JaCoCo | ≥80% | :white_check_mark: Stage `test` |
+| **Total** |  | **\~77 validaciones** |  |
+
