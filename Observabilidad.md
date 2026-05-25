@@ -66,6 +66,7 @@ graph LR
   - **Rate de Llamadas al Servicio de Usuarios:** Gráfico temporal exitosas/min vs. fallidas/min
   - **Retry por Resultado:** Sin retry, con retry exitoso, con retry fallido
   - **Latencia HTTP:** Percentiles p50, p95, p99 del microservicio de ventas
+<img width="800" height="354" alt="284a2488-6452-45bc-b11d-d235f09995ed" src="https://github.com/user-attachments/assets/fa798cd2-dab1-4c6a-bd14-0beb555f34d5" />
 
 ### 2.3 Jaeger (Trazas Distribuidas)
 - **Puerto:** 16686 (UI), 4318 (receptor OTLP HTTP)
