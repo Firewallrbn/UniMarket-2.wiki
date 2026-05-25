@@ -148,10 +148,12 @@ El archivo `cypress/e2e/unimarket.cy.js` contiene **8 casos de prueba** que simu
 
 | Servicio | Plugin | Umbral | Fase Maven |
 |----------|--------|--------|------------|
-| `unimarket-ventas` | JaCoCo 0.8.12 | ≥ 80% líneas | `test` → `jacoco-check` |
-| `unimarket-usuarios` | JaCoCo 0.8.12 | ≥ 80% líneas | `test` → `jacoco-check` |
+| `unimarket-ventas` | JaCoCo 0.8.12 | ≥ 70% líneas | `test` → `jacoco-check` |
+| `unimarket-usuarios` | JaCoCo 0.8.12 | ≥ 90% líneas | `test` → `jacoco-check` |
 
 Si la cobertura cae por debajo del 80%, **el build de Maven falla** — esto actúa como quality gate antes de que el código llegue a los stages posteriores del pipeline.
+<img width="800" height="109" alt="7c90b1ac-0683-46e0-9de1-78036bd1cd20" src="https://github.com/user-attachments/assets/760a8085-8d04-460e-938e-87c0dbbadc32" />
+<img width="800" height="104" alt="1435cff9-10f0-4a14-a5cc-6fe16f8226d1" src="https://github.com/user-attachments/assets/4de45119-410b-4593-95e0-43444540be64" />
 
 Los reportes HTML de JaCoCo se almacenan como artefactos del pipeline en `target/site/jacoco/`.
 
