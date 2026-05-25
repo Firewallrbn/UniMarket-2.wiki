@@ -1,34 +1,122 @@
-# Estrategia de Observabilidad - UniMarket
+# 📊 Observabilidad
 
-## 1. Descripción de la Estrategia
-La observabilidad en la arquitectura de microservicios de UniMarket es un pilar fundamental implementado para obtener visibilidad profunda del estado interno del sistema a partir de sus salidas externas (métricas y trazas). Dado que nuestro proyecto expone flujos de negocio clave (como el registro de ventas y la consulta de catálogo) divididos en múltiples servicios, la observabilidad nos permite diagnosticar problemas, rastrear el ciclo de vida de cada petición y monitorear el consumo de recursos en tiempo real, garantizando así un sistema resiliente y de alta disponibilidad.
+> **Módulo:** Diseño y Arquitectura de Software — UniMarket-2
 
-![Topología de Observabilidad](imagenes/topologia-observabilidad.png)
+---
+
+## 1. Estrategia de Observabilidad
+
+En una arquitectura de microservicios, los problemas se manifiestan de formas sutiles: latencia intermitente, errores parciales, degradación gradual. La observabilidad proporciona visibilidad del **estado interno** del sistema a través de tres pilares complementarios:
+
+| Pilar | Pregunta que responde | Herramienta en UniMarket |
+|-------|----------------------|--------------------------|
+| **Métricas** | ¿Cuántas peticiones estamos recibiendo? ¿Qué latencia tienen? | Prometheus + Grafana |
+| **Trazas** | ¿Qué ruta siguió esta petición específica a través de los servicios? | Jaeger (OpenTelemetry) |
+| **Logs** | ¿Qué pasó exactamente en este instante? ¿Qué datos se procesaron? | ELK Stack (Elasticsearch + Logstash + Kibana) |
+
+---
 
 ## 2. Stack Tecnológico
-Para orquestar nuestro ecosistema de observabilidad, utilizamos un stack basado en contenedores Docker (definido en nuestro `docker-compose.yml`), compuesto por:
-* **Prometheus:** Actúa como nuestra base de datos de series temporales. Utiliza un modelo *pull*, conectándose cada 5 segundos a los microservicios (a través del host interno de Docker) para recolectar métricas expuestas.
-* **Grafana:** Herramienta de visualización (expuesta en el puerto `3000`) conectada a Prometheus. Permite transformar la data cruda en *dashboards* interactivos para medir tiempos de respuesta y tasas de error.
-  
-  ![Dashboard de Grafana](imagenes/grafana.jpeg)
-* **Jaeger (All-in-One):** Plataforma de *Distributed Tracing* (expuesta en el puerto `16686`). Actúa como el "GPS" de las configuraciones, dibujando el grafo de dependencias y el árbol de llamadas escalonado cuando un microservicio se comunica con otro.
-  
-  ![Traza en Jaeger](imagenes/jaeger.jpeg)
+
+```mermaid
+graph LR
+    subgraph "Microservicios"
+        V["unimarket-ventas<br/>:8081"]
+        U["unimarket-usuarios<br/>:8080"]
+    end
+
+    subgraph "Métricas"
+        P["Prometheus<br/>:9090<br/>Pull cada 3s"]
+        G["Grafana<br/>:3000"]
+    end
+
+    subgraph "Trazas"
+        J["Jaeger<br/>:16686<br/>OTLP :4318"]
+    end
+
+    subgraph "Logs"
+        L["Logstash<br/>:5000 TCP"]
+        E["Elasticsearch<br/>:9200"]
+        K["Kibana<br/>:5601"]
+    end
+
+    V -->|"/actuator/prometheus"| P
+    U -->|"/actuator/prometheus"| P
+    P -->|"datasource"| G
+
+    V -->|"OTLP HTTP"| J
+    U -->|"OTLP HTTP"| J
+
+    V -->|"JSON TCP"| L
+    U -->|"JSON TCP"| L
+    L --> E
+    E --> K
+```
+
+### 2.1 Prometheus (Métricas)
+- **Modelo:** Pull — Prometheus consulta `/actuator/prometheus` de cada microservicio cada **3 segundos**.
+- **Métricas recolectadas:** Contadores HTTP (requests, status codes), histogramas de latencia, métricas de Resilience4j (circuit breaker state, failure rate, retry counts), métricas JVM (heap, GC, threads).
+
+### 2.2 Grafana (Visualización)
+- **Puerto:** 3000
+- **Dashboard preconstruido:** `grafana-dashboard.json` — incluye 6 paneles:
+  - **Circuit Breaker — Estado Actual:** Semáforo (CLOSED=verde, OPEN=rojo, HALF_OPEN=amarillo)
+  - **Tasa de Fallos:** Gauge de 0% a 100%
+  - **Llamadas por Tipo:** Contadores de exitosas, fallidas y no permitidas
+  - **Rate de Llamadas al Servicio de Usuarios:** Gráfico temporal exitosas/min vs. fallidas/min
+  - **Retry por Resultado:** Sin retry, con retry exitoso, con retry fallido
+  - **Latencia HTTP:** Percentiles p50, p95, p99 del microservicio de ventas
+
+### 2.3 Jaeger (Trazas Distribuidas)
+- **Puerto:** 16686 (UI), 4318 (receptor OTLP HTTP)
+- **Protocolo:** OpenTelemetry (estándar moderno, reemplaza Sleuth/Zipkin)
+- **Sampling:** 100% de las trazas se capturan (`management.tracing.sampling.probability=1.0`)
+- **Visibilidad:** Muestra el **árbol de llamadas** cuando `ventas` → invoca → `usuarios`, con tiempos exactos de cada span.
+
+### 2.4 ELK Stack (Logs Centralizados)
+- **Elasticsearch 8.13.0** — Almacenamiento y búsqueda de logs
+- **Logstash 8.13.0** — Pipeline de ingestión: recibe JSON por TCP en puerto 5000, lo indexa en Elasticsearch
+- **Kibana 8.13.0** — Interfaz de visualización y búsqueda de logs
+
+---
 
 ## 3. Implementación en Spring Boot
-La implementación técnica de observabilidad en nuestros microservicios (por ejemplo, `unimarket-ventas` y `unimarket-usuarios`) hace uso del estándar moderno para Spring Boot 4 a través de las siguientes dependencias en los `pom.xml`:
-* `spring-boot-starter-actuator`: Expone los endpoints internos para monitoreo (`health`, `info`).
-* `micrometer-registry-prometheus`: Traduce las métricas internas de Actuator a un formato de texto plano comprensible para Prometheus.
-* `spring-boot-starter-opentelemetry`: Implementa el framework de instrumentación OpenTelemetry, reemplazando antiguos estándares (como Sleuth/Zipkin) para enviar telemetría nativa directamente a Jaeger.
 
-A nivel de configuración (`application.properties`), habilitamos los *endpoints* e inyectamos las etiquetas necesarias para el rastreo y recolección:
+Las dependencias en los `pom.xml` de ambos microservicios:
+
+| Dependencia | Función |
+|-------------|---------|
+| `spring-boot-starter-actuator` | Expone `/actuator/health`, `/actuator/prometheus`, `/actuator/metrics` |
+| `micrometer-registry-prometheus` | Traduce métricas de Micrometer al formato texto de Prometheus |
+| `spring-boot-starter-opentelemetry` | Instrumentación automática de trazas distribuidas vía OTLP |
+| `logstash-logback-encoder` | Formatea logs de la aplicación en JSON estructurado para envío a Logstash |
+
+Configuración en `application.properties`:
+
 ```properties
-# Exposición de la ruta /actuator/prometheus para que funcione el scrape_config de Prometheus
-management.endpoints.web.exposure.include=health,info,prometheus
+# Endpoints de Actuator expuestos
+management.endpoints.web.exposure.include=health,info,prometheus,metrics,circuitbreakers,retries
 
-# Permite recolectar el 100% de las trazas (obligatorio en entorno de desarrollo/auditoría)
+# Trazas distribuidas — sampling al 100%
 management.tracing.sampling.probability=1.0
 
-# Exportación directa de trazas Distributed Tracing hacia Jaeger mediante protocolo OTLP sobre HTTP
+# Exportación de trazas a Jaeger via OTLP HTTP
 management.opentelemetry.tracing.export.otlp.endpoint=http://localhost:4318/v1/traces
 ```
+
+---
+
+## 4. Infraestructura (Docker Compose)
+
+Todos los componentes de observabilidad se orquestan en `docker-compose.yml`:
+
+| Servicio | Imagen | Puerto | Red |
+|----------|--------|--------|-----|
+| `prometheus` | `prom/prometheus:latest` | 9090 | `unimarket-network` |
+| `grafana` | `grafana/grafana:latest` | 3000 | `unimarket-network` + `observability-net` |
+| `jaeger` | `jaegertracing/all-in-one:latest` | 16686, 4317, 4318 | `unimarket-network` |
+| `elasticsearch` | `elastic/elasticsearch:8.13.0` | 9200 | `observability-net` |
+| `logstash` | `elastic/logstash:8.13.0` | 5000 (TCP), 9600 | `observability-net` |
+| `kibana` | `elastic/kibana:8.13.0` | 5601 | `observability-net` |
+
+> **Nota:** La red `observability-net` aísla el stack ELK del tráfico de la aplicación, siguiendo el principio de mínimo privilegio en redes.

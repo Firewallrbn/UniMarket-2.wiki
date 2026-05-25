@@ -1,130 +1,159 @@
-# Seguridad
+# 🔒 Seguridad
+
+> **Módulo:** Diseño y Arquitectura de Software — UniMarket-2
 
 ---
 
-## 1. Introducción
+## 1. Estrategia de Seguridad
 
-En sistemas distribuidos basados en microservicios, la seguridad es un aspecto fundamental para garantizar que solo usuarios autorizados puedan acceder a los recursos del sistema. La exposición de endpoints sin protección puede generar riesgos como acceso no autorizado, manipulación de información y uso indebido de funcionalidades críticas.
+UniMarket implementa seguridad en **dos niveles** complementarios:
 
-En UniMarket, se implementó un mecanismo de seguridad basado en autenticación y autorización mediante tokens, con el objetivo de proteger los endpoints relevantes del sistema y controlar el acceso a las operaciones más sensibles.
-
----
-
-## 2. Problema Identificado
-
-En la arquitectura inicial del sistema, los endpoints se encontraban expuestos sin ningún tipo de protección. Esto implicaba que cualquier cliente podía:
-
-- Acceder a información del sistema sin autenticación  
-- Ejecutar operaciones críticas como la creación de ventas  
-- Interactuar con los servicios sin restricciones  
-
-Esta situación representaba un riesgo significativo para la integridad y seguridad del sistema.
+| Nivel | Alcance | Herramientas |
+|-------|---------|-------------|
+| **Aplicación** | Autenticación y autorización de endpoints REST | Spring Security + JWT (HS256) |
+| **Ciclo de vida (DevSecOps)** | Seguridad del código, dependencias, imágenes y clúster | Semgrep, OWASP ZAP, Trivy, Gitleaks, TruffleHog, K8s RBAC |
 
 ---
 
-## 3. Estrategia de Seguridad Implementada
+## 2. Seguridad a Nivel de Aplicación — JWT
 
-Para mitigar estos riesgos, se implementó un mecanismo de seguridad utilizando **Spring Security** y autenticación basada en **JSON Web Tokens (JWT)**.
+### 2.1 Arquitectura de Autenticación
 
-Este enfoque permite validar la identidad del usuario antes de permitir el acceso a los endpoints protegidos, garantizando que solo clientes autenticados puedan interactuar con el sistema.
+```mermaid
+sequenceDiagram
+    actor C as Cliente
+    participant F as Frontend
+    participant Auth as AuthController
+    participant Jwt as JwtUtil
+    participant Filter as JwtAuthenticationFilter
+    participant V as VentasController
 
----
+    C->>F: Ingresar usuario
+    F->>Auth: GET /api/auth/token?username=juan
+    Auth->>Jwt: generateToken("juan")
+    Jwt-->>Auth: eyJhbGciOiJIUzI1NiJ9...
+    Auth-->>F: { "jwt": "eyJ..." }
+    F->>F: Almacenar token en memoria
 
-## 4. Flujo de Autenticación
+    Note over F,V: Solicitud posterior protegida
 
-El proceso de autenticación funciona de la siguiente manera:
+    F->>Filter: POST /api/ventas/crear<br/>Authorization: Bearer eyJ...
+    Filter->>Jwt: extractUsername(token)
+    Filter->>Jwt: isTokenValid(token)
+    
+    alt ✅ Token válido
+        Jwt-->>Filter: true
+        Filter->>V: Continuar (request autenticada)
+        V-->>F: 200 OK
+    else ❌ Token inválido/expirado
+        Jwt-->>Filter: false
+        Filter-->>F: 401 Unauthorized
+    end
+```
 
-1. El cliente envía credenciales válidas al sistema (por ejemplo, usuario y contraseña).  
-2. El sistema valida las credenciales.  
-3. Si son correctas, se genera un token JWT firmado.  
-4. El cliente almacena el token.  
-5. En cada solicitud posterior, el cliente envía el token en el encabezado HTTP.  
-6. El servidor valida el token antes de permitir el acceso al endpoint solicitado.  
+### 2.2 Especificación Técnica
 
-Este flujo permite mantener sesiones sin estado (stateless), lo cual es adecuado para arquitecturas basadas en microservicios.
+| Parámetro | Valor |
+|-----------|-------|
+| **Librería** | JJWT 0.13.0 (api + impl + jackson) |
+| **Algoritmo de firma** | HMAC-SHA256 (simétrico) |
+| **Longitud mínima de clave** | 256 bits (32 caracteres) — validado en `JwtUtil` |
+| **Expiración del token** | 24 horas |
+| **Sesión del servidor** | STATELESS (no se almacena estado en servidor) |
+| **CSRF** | Deshabilitado (apropiado para APIs REST stateless) |
+| **CORS** | Todos los orígenes (`*`), expone header `Authorization` |
 
----
+### 2.3 Clasificación de Endpoints
 
-## 5. Endpoints Protegidos
+| Acceso | Endpoints | Razón |
+|--------|-----------|-------|
+| 🔓 **Público** | `/api/auth/**`, `/api/productos/**`, `/api/resilience/**`, `/actuator/**` | Consulta de información no sensible y generación de tokens |
+| 🔒 **Protegido** (JWT) | `/api/ventas/crear`, `/api/ventas/historial/**` | Operaciones transaccionales y datos personales |
 
-Como parte de la implementación, se protegieron al menos dos endpoints relevantes del sistema:
+### 2.4 Componentes de Seguridad
 
-- `POST /ventas/crear`  
-  Endpoint encargado de registrar una venta, el cual requiere autenticación para evitar operaciones no autorizadas.
+| Clase | Responsabilidad |
+|-------|----------------|
+| `SecurityConfig` | Define la cadena de filtros: desactiva CSRF, configura CORS, establece endpoints públicos/protegidos, registra el filtro JWT |
+| `JwtUtil` | Genera tokens, extrae el username, valida firma y expiración. Rechaza claves menores a 32 caracteres |
+| `JwtAuthenticationFilter` | `OncePerRequestFilter` que intercepta cada request, extrae el Bearer token, valida y establece el `SecurityContext` |
+| `AuthController` | Endpoint público para generar tokens dado un username |
 
-- Endpoint adicional protegido (según configuración del sistema)  
-  Se restringe el acceso a operaciones críticas o de consulta sensible.
+### 2.5 Validación con Pruebas
 
-Estos endpoints requieren la presencia de un token JWT válido para ser ejecutados.
+Las pruebas unitarias de `JwtUtilTest.java` (7 tests) verifican:
 
----
-
-## 6. Validación de Token
-
-Cada solicitud que intenta acceder a un endpoint protegido debe incluir el token JWT en el encabezado:
-
-Authorization: Bearer <token>
-
-El sistema realiza las siguientes validaciones:
-
-- Verifica la firma del token  
-- Valida su integridad  
-- Comprueba que no haya expirado  
-- Extrae la información del usuario  
-
-Si el token no es válido o no está presente, la solicitud es rechazada.
-
----
-
-## 7. Comportamiento del Sistema
-
-### Acceso con token válido
-El sistema permite el acceso al endpoint solicitado y ejecuta la operación correspondiente.
-
-### Acceso sin token
-El sistema rechaza la solicitud con un error de autenticación.
-
-### Acceso con token inválido o expirado
-El sistema deniega el acceso y retorna una respuesta de error, evitando la ejecución de la operación.
-
----
-
-## 8. Integración con la Arquitectura
-
-La seguridad se integra directamente con la arquitectura orientada a servicios, protegiendo los puntos de entrada del sistema (endpoints REST) sin afectar la comunicación interna entre microservicios.
-
-Esto permite mantener un equilibrio entre seguridad y eficiencia en la comunicación del sistema.
-
----
-
-## 9. Beneficios Obtenidos
-
-La implementación de seguridad aporta los siguientes beneficios:
-
-- Protección de endpoints críticos  
-- Control de acceso basado en identidad  
-- Reducción del riesgo de uso indebido del sistema  
-- Compatibilidad con arquitecturas distribuidas  
-- Escalabilidad mediante autenticación stateless  
+| Test | Verificación |
+|------|-------------|
+| Generación de token | El token no es nulo y contiene el username |
+| Extracción de username | El username extraído coincide con el original |
+| Validación positiva | Un token recién generado es válido |
+| Token corrupto | Un token alterado es rechazado |
+| Token vacío | Una cadena vacía no se acepta como token |
+| Clave corta | Se lanza excepción si la clave JWT tiene menos de 32 caracteres |
+| Diferentes usuarios | Tokens de distintos usuarios contienen usernames distintos |
 
 ---
 
-## 10. Evidencias Sugeridas
+## 3. Seguridad en el Ciclo de Vida — DevSecOps
 
-Para demostrar la implementación de seguridad, se recomienda incluir:
+Para la Entrega 3, la seguridad se "desplaza a la izquierda" (*Shift-Left*) integrándose directamente en el pipeline CI/CD:
 
-- Prueba de acceso exitoso con token válido  
-- Prueba de acceso fallido sin token  
-- Prueba de acceso con token inválido  
-- Capturas de solicitudes en herramientas como Postman  
-- Ejecución de endpoints protegidos desde el frontend  
+```mermaid
+graph LR
+    subgraph "Pipeline CI/CD"
+        A["📝 Código"] --> B["🔍 SAST<br/>Semgrep"]
+        A --> C["📦 SCA<br/>Dependency-Check"]
+        A --> D["🔑 Secrets<br/>Gitleaks + TruffleHog"]
+        B --> E["🐳 Build Docker"]
+        C --> E
+        D --> E
+        E --> F["🛡️ Scan Imagen<br/>Trivy"]
+        F --> G["🕷️ DAST<br/>OWASP ZAP"]
+        G --> H["🚀 Deploy"]
+    end
+```
 
-Estas evidencias permiten validar que el mecanismo de seguridad se encuentra correctamente implementado.
+| Técnica | Herramienta | Qué busca | Stage del pipeline |
+|---------|-------------|-----------|-------------------|
+| **SAST** | Semgrep | Vulnerabilidades en código fuente (OWASP Top 10 para Java) | `analysis` |
+| **SCA** | OWASP Dependency-Check | CVEs en dependencias de Maven (falla con CVSS ≥ 9) | `analysis` |
+| **Secrets Scanning** | Gitleaks + TruffleHog | Tokens, contraseñas, claves API hardcodeadas en el código | `analysis` |
+| **Container Scanning** | Trivy | Vulnerabilidades HIGH/CRITICAL en capas de imágenes Docker | `scan` |
+| **DAST** | OWASP ZAP | Baseline scan contra la app en ejecución — cabeceras, inyección, CORS | `appscan` |
 
 ---
 
-## 11. Conclusión
+## 4. Seguridad en Kubernetes
 
-La incorporación de un mecanismo de seguridad basado en JWT permitió proteger los endpoints del sistema UniMarket y garantizar que solo usuarios autenticados puedan acceder a las funcionalidades críticas.
+El despliegue en Kubernetes implementa **defensa en profundidad**:
 
-Esto fortalece la arquitectura del sistema y lo acerca a estándares utilizados en entornos empresariales, donde la protección de la información y el control de acceso son elementos fundamentales.
+### 4.1 Network Policies (Aislamiento de Red)
+```
+┌──────────────┐     ┌──────────────┐     ┌──────────────┐
+│   Frontend   │────▶│    Ventas    │────▶│   Usuarios   │
+│   :80        │     │    :8081     │     │    :8080     │
+└──────────────┘     └──────────────┘     └──────────────┘
+      ▲                                        ▲
+      │                                        │
+  Recibe tráfico                          SOLO recibe
+  del Ingress                             tráfico de Ventas
+```
+
+- **Default Deny:** Todo el tráfico ingress al namespace `unimarket` se bloquea por defecto.
+- **Allow específico:** Solo se permite el flujo `Frontend → Ventas → Usuarios`.
+- **Usuarios aislado:** El microservicio de usuarios **no es accesible** directamente desde fuera del clúster ni desde el frontend — solo desde ventas.
+
+### 4.2 RBAC y Service Accounts
+- Se crearon **3 ServiceAccounts** dedicadas (una por servicio) con `automountServiceAccountToken: false` para evitar que los pods accedan a la API de Kubernetes por defecto.
+- Un **Role** (`unimarket-config-reader`) otorga permisos de solo lectura a ConfigMaps y Secrets.
+- Los **RoleBindings** vinculan este role a cada ServiceAccount.
+
+### 4.3 Gestión de Secretos
+- Las credenciales sensibles (JWT secret, contraseña DB, URL DB) se inyectan como **Kubernetes Secrets** (codificados en Base64) y se montan como variables de entorno en los pods.
+- Las configuraciones no sensibles (URLs de servicios, perfiles, niveles de log) se gestionan via **ConfigMap**.
+
+### 4.4 Seguridad en Contenedores
+- **Multi-stage build:** Solo el JAR compilado y el JRE se incluyen en la imagen final (no hay código fuente ni herramientas de compilación).
+- **Usuario no root:** Los contenedores ejecutan como `appuser` (UID 1001), no como root.
+- **Healthchecks:** Definidos a nivel de Dockerfile y de Kubernetes (readinessProbe, livenessProbe, startupProbe).

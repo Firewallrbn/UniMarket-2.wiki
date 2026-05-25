@@ -1,156 +1,122 @@
-# Resiliencia del Sistema
+# 🛡️ Resiliencia del Sistema
+
+> **Módulo:** Diseño y Arquitectura de Software — UniMarket-2
 
 ---
 
-## 1. Introducción
+## 1. El Problema
 
-En una arquitectura orientada a servicios, la comunicación entre componentes distribuidos introduce riesgos adicionales frente a una arquitectura monolítica. Si un servicio depende de otro para completar su lógica de negocio, una falla en la red, una demora excesiva o la indisponibilidad temporal de un componente puede afectar directamente el comportamiento general del sistema.
+En la arquitectura SOA de UniMarket, el microservicio de ventas **depende** del microservicio de usuarios para completar cada venta. Si el servicio de usuarios falla, se cae o responde lento, sin protección el servicio de ventas propagaría excepciones directamente al usuario final — generando errores HTTP 500, timeouts y una experiencia degradada.
 
-Para reducir este riesgo, en UniMarket se implementaron mecanismos de resiliencia sobre la comunicación entre el microservicio de ventas y el microservicio de usuarios. El objetivo es evitar que una falla puntual en el servicio proveedor detenga completamente el flujo de negocio y, en su lugar, ofrecer una respuesta controlada y predecible.
-
----
-
-## 2. Problema Identificado
-
-Dentro de la arquitectura de UniMarket, el microservicio de ventas depende del microservicio de usuarios para completar el proceso de creación de una venta. En particular, antes de registrar una venta es necesario:
-
-- Verificar si el usuario existe
-- Consultar el perfil del usuario
-- Calcular la comisión correspondiente con base en dicho perfil
-
-Esto implica que, si el microservicio de usuarios falla o deja de responder, el microservicio de ventas también podría verse afectado. Sin un mecanismo de resiliencia, esta dependencia generaría problemas como:
-
-- Interrupción completa del flujo de ventas
-- Respuestas de error no controladas
-- Mayor fragilidad ante fallos temporales
-- Mala experiencia para el usuario final
+**Escenarios de fallo reales:**
+- El servicio de usuarios se reinicia (rolling update en Kubernetes)
+- Un pico de tráfico genera latencia excesiva
+- Un error de red transitorio interrumpe la conexión
+- El contenedor del servicio de usuarios se queda sin memoria
 
 ---
 
-## 3. Estrategia de Resiliencia Implementada
+## 2. Solución: Resilience4j
 
-Para mitigar estos riesgos, se implementó resiliencia en el microservicio de ventas utilizando **Resilience4j**, aplicando los siguientes patrones:
+Se implementaron **tres patrones de resiliencia** sobre la clase `UsuarioClientService` del microservicio de ventas, usando la librería **Resilience4j 2.4**:
+
+```mermaid
+stateDiagram-v2
+    [*] --> CLOSED : Estado inicial
+    CLOSED --> OPEN : Tasa de fallos ≥ 50%
+    OPEN --> HALF_OPEN : Después de 10 segundos
+    HALF_OPEN --> CLOSED : 3 llamadas exitosas
+    HALF_OPEN --> OPEN : Fallo en prueba
+    
+    note right of CLOSED : Llamadas pasan normalmente.\nSe evalúan en ventana de 5.
+    note right of OPEN : Todas las llamadas van\ndirecto al Fallback.\nNo se contacta al servicio.
+    note right of HALF_OPEN : Se permiten 3 llamadas\nde prueba para evaluar\nsi el servicio se recuperó.
+```
+
+---
+
+## 3. Configuración Exacta
+
+Los valores están definidos en `application.properties` de `unimarket-ventas`:
 
 ### Circuit Breaker
-Evita seguir realizando llamadas a un servicio que ya presenta fallos repetidos. Cuando se supera un umbral de error, el circuito se abre y las solicitudes posteriores no intentan comunicarse con el servicio caído, sino que redirigen el flujo hacia una respuesta alternativa.
+
+| Parámetro | Valor | Explicación |
+|-----------|-------|-------------|
+| `slidingWindowType` | `COUNT_BASED` | Evalúa las últimas N llamadas (no por tiempo) |
+| `slidingWindowSize` | `5` | Evalúa las últimas 5 llamadas |
+| `failureRateThreshold` | `50` | Si ≥50% fallan → se abre el circuito |
+| `waitDurationInOpenState` | `10s` | Tiempo de espera antes de pasar a HALF_OPEN |
+| `permittedNumberOfCallsInHalfOpenState` | `3` | Llamadas de prueba antes de cerrar el circuito |
+| `registerHealthIndicator` | `true` | Expone estado en Actuator |
 
 ### Retry
-Permite reintentar automáticamente una operación que falló, asumiendo que algunas fallas pueden ser temporales, por ejemplo, problemas momentáneos de red o latencia.
 
-### Fallback
-Define un comportamiento alternativo cuando la operación no puede completarse correctamente, ya sea porque se agotaron los reintentos o porque el circuito se encuentra abierto.
-
----
-
-## 4. Punto de Aplicación
-
-La resiliencia fue aplicada en el componente encargado de la comunicación con el microservicio de usuarios, específicamente en el cliente de integración del microservicio de ventas.
-
-Las funcionalidades protegidas corresponden a dos operaciones clave:
-
-- Verificación de existencia del usuario
-- Obtención del perfil del usuario
-
-Estas dos llamadas son críticas dentro del flujo de creación de ventas y, por tanto, representan un punto natural para implementar mecanismos de tolerancia a fallos.
+| Parámetro | Valor | Explicación |
+|-----------|-------|-------------|
+| `maxAttempts` | `3` | Máximo 3 intentos por operación |
+| `waitDuration` | `2s` | 2 segundos de espera entre reintentos |
 
 ---
 
-## 5. Funcionalidades Cubiertas
+## 4. Funcionalidades Protegidas
 
-La resiliencia se evidencia en al menos dos funcionalidades del sistema:
+Se protegieron las **dos operaciones críticas** de comunicación inter-servicio:
 
-### 5.1 Verificación de existencia del usuario
-Antes de registrar una venta, el sistema consulta al microservicio de usuarios para validar si el usuario existe. Esta operación se encuentra protegida mediante reintentos automáticos, control de fallos repetidos y un fallback.
+### 4.1 Verificación de existencia del usuario
+```
+GET /api/usuarios/{id}/existe → boolean
+```
+- **Fallback:** Si el servicio no responde → retorna `true` (se asume que el usuario existe para no bloquear el flujo).
+- **Justificación:** Un falso positivo temporal es preferible a bloquear completamente las ventas. El registro de métricas permite detectar cuándo se está usando el fallback.
 
-### 5.2 Obtención del perfil del usuario
-Después de validar la existencia del usuario, el microservicio de ventas solicita el perfil del usuario para determinar la estrategia de comisión correspondiente. Esta segunda operación también cuenta con mecanismos de resiliencia.
-
-Con ello, se cumple el requisito de aplicar resiliencia en al menos dos funcionalidades o endpoints relacionados con la comunicación entre servicios.
-
----
-
-## 6. Comportamiento del Sistema ante Fallos
-
-### Antes de la implementación
-Sin resiliencia, una falla del microservicio de usuarios provocaría errores directos en el microservicio de ventas. Esto afectaría la continuidad del proceso y obligaría a propagar la excepción al cliente final.
-
-### Después de la implementación
-Con la incorporación de Circuit Breaker, Retry y Fallback, el sistema responde de manera más controlada:
-
-1. El microservicio de ventas intenta comunicarse con el microservicio de usuarios.
-2. Si ocurre una falla transitoria, la operación se reintenta automáticamente.
-3. Si las fallas persisten, el Circuit Breaker registra el problema.
-4. Si se supera el umbral configurado, el circuito se abre temporalmente.
-5. En lugar de seguir insistiendo sobre un servicio inestable, se activa un fallback.
-
-Este comportamiento mejora la robustez del sistema y evita que una falla puntual bloquee por completo el proceso de ventas.
+### 4.2 Obtención del perfil del usuario
+```
+GET /api/usuarios/{id}/perfil → String (tipo de perfil)
+```
+- **Fallback:** Si el servicio no responde → retorna `"STANDARD"` (comisión del 10%).
+- **Justificación:** El perfil STANDARD aplica la comisión más alta, lo cual es conservador financieramente — se cobra de más en lugar de menos.
 
 ---
 
-## 7. Fallbacks Definidos
+## 5. Flujo ante Diferentes Escenarios
 
-Se definieron dos respuestas alternativas para mantener la continuidad del sistema en caso de fallo:
-
-### Fallback para verificación de existencia
-Si no es posible verificar la existencia del usuario, el sistema asume temporalmente que el usuario existe, permitiendo que el flujo continúe.
-
-### Fallback para obtención de perfil
-Si no se puede recuperar el perfil del usuario, el sistema retorna un perfil por defecto de tipo `STANDARD`, lo que permite completar el cálculo de comisión con una estrategia segura y conocida.
-
-Estos fallbacks no eliminan la necesidad de corregir la falla de origen, pero sí permiten reducir el impacto inmediato sobre la operación del sistema.
+| Escenario | Retry | Circuit Breaker | Resultado para el usuario |
+|-----------|-------|-----------------|--------------------------|
+| Servicio OK | No se activa | CLOSED | ✅ Venta exitosa con comisión real |
+| Error transitorio (1 de 3) | Reintenta y funciona | CLOSED | ✅ Venta exitosa (con ligera latencia) |
+| Servicio caído (3/3 fallan) | 3 intentos fallidos | Registra fallos | ⚠️ Venta con perfil STANDARD (fallback) |
+| Servicio caído (≥50% ventana) | No se intenta | OPEN → Fallback directo | ⚠️ Venta con perfil STANDARD (rápido, sin esperar) |
+| Servicio se recupera | No se activa | HALF_OPEN → CLOSED | ✅ Venta exitosa con comisión real |
 
 ---
 
-## 8. Configuración General de Resiliencia
+## 6. Monitoreo de Resiliencia
 
-La configuración implementada contempla los siguientes lineamientos generales:
+El estado del Circuit Breaker se expone en **tres canales**:
 
-- Ventana deslizante para evaluar fallos recientes
-- Umbral de porcentaje de fallos para abrir el circuito
-- Tiempo de espera antes de pasar nuevamente a estado de prueba
-- Número limitado de llamadas permitidas en estado semiabierto
-- Número máximo de reintentos por operación
-- Tiempo de espera entre reintentos
-- Publicación de métricas asociadas a resiliencia para monitoreo posterior
-
-Esta configuración permite que la política de resiliencia no quede embebida únicamente en el código, sino también parametrizada y ajustable según el comportamiento del sistema.
-
----
-
-## 9. Beneficios Obtenidos
-
-La implementación de resiliencia aporta beneficios importantes a la arquitectura de UniMarket:
-
-- Reduce el impacto de fallos temporales en la comunicación entre servicios
-- Evita sobrecargar un servicio que ya presenta errores
-- Mejora la continuidad del flujo de negocio
-- Permite respuestas más controladas ante fallos
-- Sienta las bases para monitorear el estado del sistema mediante métricas
-
-En conjunto, estos beneficios fortalecen la robustez de la solución y la acercan a prácticas reales de arquitecturas distribuidas modernas.
+1. **Endpoint REST:** `GET /api/resilience/status` — devuelve el estado actual (CLOSED/OPEN/HALF_OPEN), tasa de fallos y conteos de llamadas.
+2. **Prometheus:** Métricas `resilience4j_circuitbreaker_*` y `resilience4j_retry_*` son recolectadas automáticamente.
+3. **Grafana Dashboard:** Paneles dedicados que muestran:
+   - Estado actual del Circuit Breaker (semáforo visual)
+   - Tasa de fallos en gauge (0–100%)
+   - Llamadas exitosas vs. fallidas por minuto
+   - Intentos de Retry por resultado (exitoso sin retry, exitoso con retry, fallido)
+   - Latencia HTTP p50/p95/p99
 
 ---
 
-## 10. Relación con la Arquitectura del Sistema
+## 7. Validación mediante Pruebas
 
-La resiliencia no se implementa de manera aislada, sino como complemento de la arquitectura orientada a servicios adoptada en UniMarket. Al existir comunicación real entre un servicio consumidor y un servicio proveedor, se hace necesario incorporar mecanismos que permitan manejar fallos de red, indisponibilidad temporal y errores repetidos sin comprometer completamente el sistema.
+La resiliencia se valida de forma automatizada a través de pruebas de integración con **WireMock**:
 
-Por esta razón, la resiliencia se convierte en un componente fundamental dentro de la evolución arquitectónica del proyecto.
+| Test (`UsuarioClientServiceIT.java`) | Escenario | Verificación |
+|--------------------------------------|-----------|--------------|
+| `testVerificarExistenciaExitoso` | Servicio responde OK | Retorna `true` |
+| `testVerificarExistenciaConFallback503` | Servicio devuelve 503 | Retry agota intentos → Fallback retorna `true` |
+| `testVerificarExistenciaConFallback500` | Error interno 500 | Fallback activado → retorna `true` |
+| `testObtenerPerfilExitoso` | Servicio responde OK | Retorna perfil real |
+| `testObtenerPerfilConFallback503` | Servicio devuelve 503 | Fallback retorna `"STANDARD"` |
+| `testObtenerPerfilConFallback500` | Error interno 500 | Fallback retorna `"STANDARD"` |
 
----
-
-## 11. Evidencias Sugeridas
-
-Para respaldar esta sección en la presentación y en la documentación, se recomienda incluir evidencias como:
-
-- Capturas de logs donde se observen los intentos de comunicación
-- Evidencia del uso del fallback cuando el servicio de usuarios no está disponible
-- Evidencia del cambio de estado del Circuit Breaker
-- Capturas de métricas expuestas por Actuator o Prometheus relacionadas con resiliencia
-- Pruebas funcionales del endpoint de creación de ventas bajo condiciones normales y bajo fallo simulado
-
----
-
-## 12. Conclusión
-
-La incorporación de mecanismos de resiliencia en UniMarket permitió fortalecer la comunicación entre servicios y reducir la dependencia frágil entre componentes distribuidos. Gracias al uso de Circuit Breaker, Retry y Fallback, el sistema puede reaccionar de forma controlada ante fallos del microservicio de usuarios, manteniendo la continuidad del proceso de ventas y mejorando la estabilidad general de la arquitectura.
+Estos tests usan `@SpringBootTest` con un servidor WireMock embebido que simula el servicio de usuarios respondiendo con distintos códigos HTTP, permitiendo verificar el comportamiento completo del Circuit Breaker sin necesidad de infraestructura real.

@@ -1,101 +1,117 @@
-# Comunicación entre Servicios
+# 🔗 Comunicación entre Servicios
+
+> **Módulo:** Diseño y Arquitectura de Software — UniMarket-2
 
 ---
 
-## 1. Introducción
-En una arquitectura orientada a servicios (SOA), los distintos componentes del sistema se comunican entre sí mediante interfaces bien definidas. En el caso de UniMarket, esta comunicación se realiza a través de APIs REST, permitiendo el intercambio de información entre microservicios de forma estructurada y desacoplada.
+## 1. Modelo de Comunicación
+
+UniMarket implementa comunicación **sincrónica punto a punto** entre sus microservicios, siguiendo el estilo SOA (Arquitectura Orientada a Servicios):
+
+| Característica | Valor |
+|----------------|-------|
+| **Protocolo** | HTTP/1.1 |
+| **Estilo** | REST (Representational State Transfer) |
+| **Formato de datos** | JSON |
+| **Cliente HTTP** | Spring `RestClient` (Spring Boot 4) |
+| **Dirección** | Unidireccional: `ventas` → `usuarios` |
+| **Resiliencia** | Resilience4j (Circuit Breaker + Retry + Fallback) |
 
 ---
 
-## 2. Tipo de Comunicación
+## 2. Roles SOA
 
-La comunicación entre los servicios de UniMarket se basa en los siguientes principios:
+### Servicio Proveedor: `unimarket-usuarios` (`:8080`)
 
-- Protocolo: HTTP  
-- Estilo arquitectónico: REST  
-- Formato de datos: JSON  
+Expone información de usuarios como recurso REST. No tiene dependencias externas — es la **hoja** del grafo de servicios.
 
-Este enfoque permite que los servicios sean independientes entre sí y puedan evolucionar sin afectar directamente a otros componentes del sistema.
+| Endpoint | Método | Descripción | Ejemplo de respuesta |
+|----------|--------|-------------|---------------------|
+| `/api/usuarios/{id}/existe` | GET | ¿El usuario existe? | `true` |
+| `/api/usuarios/{id}/perfil` | GET | Tipo de perfil del usuario | `"ENTREPRENEUR"` |
+| `/api/status` | GET | Health check básico | `"OK"` |
 
----
+### Servicio Consumidor: `unimarket-ventas` (`:8081`)
 
-## 3. Servicios Involucrados
+Consume datos de usuarios para ejecutar su lógica de negocio. La clase `UsuarioClientService` centraliza estas llamadas y las protege con Resilience4j.
 
-### Servicio Proveedor: Microservicio de Usuarios
-Este servicio expone endpoints que permiten consultar información relacionada con los usuarios del sistema.
-
-Responsabilidades:
-- Validar la existencia de un usuario  
-- Proveer el perfil del usuario  
-
-### Servicio Consumidor: Microservicio de Ventas
-Este servicio consume los endpoints del microservicio de usuarios para poder ejecutar su lógica de negocio.
-
-Responsabilidades:
-- Crear ventas  
-- Calcular comisiones según el perfil del usuario  
+| Endpoint | Método | Descripción | Protección |
+|----------|--------|-------------|------------|
+| `/api/ventas/crear` | POST | Crea una venta (requiere JWT) | 🔒 JWT + Circuit Breaker |
+| `/api/ventas/historial/{id}` | GET | Historial de ventas del usuario | 🔒 JWT |
+| `/api/auth/token` | GET/POST | Genera token JWT | 🔓 Público |
+| `/api/productos/catalogo` | GET | Catálogo de productos (Abstract Factory) | 🔓 Público |
+| `/api/resilience/status` | GET | Estado del Circuit Breaker en vivo | 🔓 Público |
 
 ---
 
-## 4. Endpoints Utilizados
+## 3. Flujo de Creación de Venta
 
-### Microservicio de Usuarios (Proveedor)
+El caso de uso principal del sistema involucra la siguiente secuencia de interacción:
 
-- `GET /usuarios/{id}/existe`  
-  Permite verificar si un usuario existe en el sistema.
+```mermaid
+sequenceDiagram
+    actor U as 👤 Usuario
+    participant F as Frontend
+    participant V as unimarket-ventas
+    participant CB as Circuit Breaker
+    participant R as Retry
+    participant US as unimarket-usuarios
 
-- `GET /usuarios/{id}/perfil`  
-  Retorna el perfil del usuario (por ejemplo: básico, premium, etc.).
+    U->>F: Clic en "Simular Venta"
+    F->>V: POST /api/ventas/crear<br/>Authorization: Bearer {jwt}<br/>Body: {usuarioId, montoBase}
+    
+    V->>V: ① Validar token JWT (JwtAuthenticationFilter)
+    
+    V->>CB: ② verificarExistencia(usuarioId)
+    CB->>R: Intento 1
+    R->>US: GET /api/usuarios/{id}/existe
+    
+    alt ✅ Servicio disponible
+        US-->>R: 200 OK — true
+        R-->>CB: true
+        CB-->>V: true
+    else ⚠️ Error transitorio (1er intento)
+        US--xR: 503 / Timeout
+        R->>US: Reintento (2s después)
+        US-->>R: 200 OK — true
+        R-->>CB: true
+        CB-->>V: true
+    else ❌ Servicio caído (todos los intentos)
+        US--xR: 503 (3 intentos fallidos)
+        R-->>CB: Exception
+        CB-->>V: Fallback → true (asume existencia)
+    end
 
-### Microservicio de Ventas (Consumidor)
+    V->>CB: ③ obtenerPerfil(usuarioId)
+    CB->>US: GET /api/usuarios/{id}/perfil
+    US-->>CB: "ENTREPRENEUR"
+    CB-->>V: "ENTREPRENEUR"
+    
+    V->>V: ④ CommissionContext.setStrategy(EntrepreneurCommission)
+    V->>V: ⑤ Calcular: montoBase × 0.05 = comisión
+    V->>V: ⑥ montoFinal = montoBase - comisión
+    
+    V-->>F: 200 OK {usuario, montoBase, comisión, montoFinal, perfil}
+    F-->>U: Mostrar resultado de la venta
+```
 
-- `POST /ventas/crear`  
-  Endpoint encargado de crear una nueva venta, el cual depende de la información proporcionada por el microservicio de usuarios.
+### Desglose paso a paso:
+
+1. **Validación JWT** — El `JwtAuthenticationFilter` intercepta la petición, extrae el token del header `Authorization`, valida firma HMAC-SHA256 y expiración (24h).
+2. **Verificar existencia** — `UsuarioClientService.verificarExistencia()` llama al servicio de usuarios protegido por Circuit Breaker y Retry.
+3. **Obtener perfil** — Se consulta el tipo de usuario para seleccionar la estrategia de comisión adecuada.
+4. **Selección de estrategia** — `CommissionContext` aplica el patrón Strategy: STANDARD → 10%, ENTREPRENEUR → 5%, SCHOLARSHIP → 0%.
+5. **Cálculo** — Se computa el monto final descontando la comisión.
+6. **Respuesta** — Se retorna un JSON con todos los detalles de la transacción.
 
 ---
 
-## 5. Flujo de Comunicación
+## 4. Decisiones de Diseño
 
-A continuación se describe el flujo completo de interacción entre los servicios:
-
-![Diagrama de Secuencia](imagenes/diagrama-secuencia.png)
-
-1. El cliente (frontend) envía una solicitud para crear una venta.  
-2. El microservicio de ventas recibe la solicitud.  
-3. El servicio de ventas realiza una llamada al microservicio de usuarios para verificar si el usuario existe.  
-4. Si el usuario existe, se realiza una segunda llamada para obtener su perfil.  
-5. Con base en el perfil del usuario, se calcula la comisión correspondiente.  
-6. Se registra la venta en el sistema.  
-7. El microservicio de ventas responde al cliente con el resultado de la operación.  
-
-Este flujo evidencia una interacción real entre servicios, donde uno depende de la información proporcionada por otro para completar su lógica de negocio.
-
----
-
-## 6. Beneficios de la Comunicación Implementada
-
-La adopción de este modelo de comunicación permite:
-
-- Separación clara de responsabilidades entre servicios  
-- Reducción del acoplamiento entre componentes  
-- Mayor facilidad de mantenimiento y escalabilidad  
-- Posibilidad de reutilizar servicios en otros contextos  
-- Base para la implementación de patrones de resiliencia  
-
----
-
-## 7. Consideraciones
-
-Aunque la comunicación entre servicios ya se encuentra implementada, es importante considerar que este tipo de arquitectura introduce nuevos desafíos, como:
-
-- Manejo de fallos en la comunicación  
-- Latencia entre servicios  
-- Necesidad de monitoreo y trazabilidad  
-
-Estos aspectos serán abordados en las secciones de resiliencia y observabilidad del sistema.
-
----
-
-## 8. Conclusión
-
-La implementación de comunicación entre servicios en UniMarket representa un paso fundamental en la evolución hacia una arquitectura moderna. Esta interacción permite desacoplar la lógica de negocio, mejorar la escalabilidad del sistema y establecer las bases para incorporar mecanismos avanzados como resiliencia, observabilidad y seguridad.
+| Decisión | Justificación |
+|----------|---------------|
+| **REST sincrónico** (no colas/eventos) | El flujo de venta requiere respuesta inmediata; no es necesario desacoplamiento temporal para este MVP |
+| **Spring RestClient** (no WebClient) | API bloqueante más simple, adecuada para un flujo request-response sin necesidad de programación reactiva |
+| **Fallback permisivo** (`true` por defecto) | Prioriza disponibilidad sobre consistencia estricta — decisión documentada como trade-off aceptable en el contexto académico |
+| **Comunicación directa** (no API Gateway) | Simplicidad; solo hay dos servicios. Un gateway añadiría complejidad sin beneficio proporcional |
