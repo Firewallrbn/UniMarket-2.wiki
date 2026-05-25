@@ -57,6 +57,8 @@ graph LR
 - **Quality Gate:** El build falla si la cobertura de JaCoCo es < 80%.
 - **Artefactos:** Reportes JUnit XML y reportes HTML/XML de JaCoCo.
 
+![SonarQube — Reliability Rating del servicio ventas](imagenes/SonarReliabilityRatingventas.png)
+
 ### Stage 3: `analysis` (DevSecOps - Paralelo)
 Ejecuta 5 herramientas simultáneamente para asegurar la calidad y seguridad del código estático:
 1. **`quality:sonarqube`:** Análisis estático completo (deuda técnica, code smells, bugs) enviado a SonarCloud.
@@ -65,15 +67,21 @@ Ejecuta 5 herramientas simultáneamente para asegurar la calidad y seguridad del
 4. **`security:secrets-gitleaks`:** Escaneo rápido buscando secretos hardcodeados en el historial git.
 5. **`security:secrets-trufflehog`:** Escaneo profundo del file system buscando tokens y passwords.
 
+![Escaneo Gitleaks Exitoso](imagenes/GitleakEscaneoExitoso.png)
+
 ### Stage 4: `package` (Paralelo)
 - **Jobs:** `package:usuarios`, `package:ventas`, `package:frontend`
 - **Regla:** Solo se ejecuta en `main`.
 - **Acción:** Construye las imágenes Docker optimizadas usando `docker:26-dind` (Docker-in-Docker) y las publica en el Container Registry de GitLab. Etiqueta con el commit SHA y `latest`.
 
+![Empaquetado Exitoso — Imagen publicada al registro](imagenes/EmpaquetadoExitosoimagenpublicadaventas.png)
+
 ### Stage 5: `scan` (DevSecOps - Paralelo)
 - **Jobs:** `scan:usuarios`, `scan:ventas`, `scan:frontend`
 - **Regla:** Solo en `main`.
 - **Acción:** Container Scanning. Ejecuta **Trivy** sobre las tres imágenes recién creadas buscando vulnerabilidades `HIGH` y `CRITICAL` a nivel de SO y librerías del contenedor.
+
+![Escaneo Trivy Exitoso](imagenes/trivyEscaneoExitoso.png)
 
 ### Stage 6: `integration` (Paralelo)
 Ejecuta pruebas automatizadas de caja negra sobre el sistema:

@@ -53,6 +53,8 @@ graph LR
     E --> K
 ```
 
+![Topología de Observabilidad](imagenes/topologia-observabilidad.png)
+
 ### 2.1 Prometheus (Métricas)
 - **Modelo:** Pull — Prometheus consulta `/actuator/prometheus` de cada microservicio cada **3 segundos**.
 - **Métricas recolectadas:** Contadores HTTP (requests, status codes), histogramas de latencia, métricas de Resilience4j (circuit breaker state, failure rate, retry counts), métricas JVM (heap, GC, threads).

@@ -96,6 +96,8 @@ sequenceDiagram
     F-->>U: Mostrar resultado de la venta
 ```
 
+![Diagrama de Secuencia — Flujo de Creación de Venta](imagenes/diagrama-secuencia.png)
+
 ### Desglose paso a paso:
 
 1. **Validación JWT** — El `JwtAuthenticationFilter` intercepta la petición, extrae el token del header `Authorization`, valida firma HMAC-SHA256 y expiración (24h).
