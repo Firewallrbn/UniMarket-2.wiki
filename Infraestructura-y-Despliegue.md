@@ -135,5 +135,6 @@ kubectl rollout restart deployment unimarket-ventas -n unimarket
 kubectl rollout restart deployment unimarket-usuarios -n unimarket
 kubectl rollout restart deployment unimarket-frontend -n unimarket
 ```
+<img width="800" height="312" alt="c2c08343-4328-49e3-acac-b7adc0d73263" src="https://github.com/user-attachments/assets/bac01804-cc79-49d1-89a9-80711d4f49db" />
 
 > **Nota sobre Alta Disponibilidad:** Los comandos `rollout restart` de K8s garantizan **Zero-Downtime Deployments**. Los Pods nuevos se inician y deben pasar el `readinessProbe` antes de que Kubernetes comience a destruir los Pods viejos, garantizando que los usuarios no experimenten cortes de servicio durante las actualizaciones.
