@@ -1,79 +1,95 @@
-# 🏛️ UniMarket — Wiki del Proyecto
-
-> **Curso:** Diseño y Arquitectura de Software  
-> **Profesor:** César Augusto Vega Fernández  
-> **Equipo:** unimarket-equipo  
-> **Repositorio:** [UniMarket-2](https://gitlab.com/unimarket-equipo/UniMarket-2)
+# UniMarket – Evolución Arquitectónica del Sistema
 
 ---
 
-## 📌 Descripción del Proyecto
+## Descripción del Proyecto
+**UniMarket** es una plataforma digital orientada a estudiantes universitarios que facilita la compra y venta de productos dentro de la comunidad académica. Su propósito es centralizar el comercio interno de la universidad, promoviendo la interacción entre usuarios y fomentando el emprendimiento estudiantil.
 
-**UniMarket** es una plataforma de comercio electrónico diseñada para la comunidad universitaria, donde estudiantes y profesores pueden comprar y vender productos académicos — desde laptops y e-books hasta cuadernos y material de cursos. El sistema calcula comisiones diferenciadas según el perfil del usuario (Estándar, Emprendedor, Becado), fomentando el emprendimiento estudiantil.
-
-El proyecto ha evolucionado a lo largo de **tres entregas**, transitando desde una aplicación monolítica de consola hasta un ecosistema de microservicios desplegado en Kubernetes con CI/CD y DevSecOps integrados.
-
----
-
-## 🧭 Evolución del Sistema
-
-| Entrega | Enfoque | Resultado |
-|---------|---------|-----------|
-| **Corte 1** | Diseño inicial — Aplicación monolítica (`unimarket-legacy`) | Patrones GoF (Strategy, Abstract Factory), arquitectura en capas, CSV como persistencia |
-| **Corte 2** | Migración a SOA/Microservicios | Dos microservicios Spring Boot 4 + Frontend Vite, comunicación REST, resiliencia (Resilience4j), observabilidad (Prometheus/Grafana/Jaeger), seguridad JWT |
-| **Corte 3** | Construcción con Pruebas, CI/CD y DevSecOps | ~46 tests automatizados (JUnit, Mockito, WireMock, Cypress, Newman, k6), pipeline GitLab de 8 stages, Kubernetes con RBAC y NetworkPolicies, análisis SAST/DAST/SCA |
+En este segundo corte, el proyecto evoluciona desde una arquitectura básica hacia una **arquitectura orientada a servicios (SOA)**, incorporando prácticas modernas utilizadas en entornos empresariales como la comunicación entre servicios, resiliencia, observabilidad y seguridad.
 
 ---
 
-## 🏗️ Arquitectura Actual
+## Objetivo de la Evolución
+El objetivo de esta fase es transformar el sistema en una solución más robusta, escalable y mantenible, capaz de:
 
-El sistema se compone de **tres componentes desplegables** comunicados vía REST:
-
-```
-┌─────────────┐       ┌─────────────────────┐       ┌──────────────────────┐
-│   Frontend  │──────▶│ unimarket-ventas    │──────▶│ unimarket-usuarios   │
-│  Vite + JS  │       │ Spring Boot 4 :8081 │  CB   │ Spring Boot 4 :8080  │
-│  Nginx :80  │       │ JWT, Strategy,      │ Retry │ Perfiles, Validación │
-└─────────────┘       │ Factory, Resilience │ Fall- │                      │
-                      └─────────────────────┘ back  └──────────────────────┘
-```
-
-**Stack tecnológico:**
-- **Backend:** Java 21, Spring Boot 4.0.4, Maven, Resilience4j 2.4, JJWT 0.13
-- **Frontend:** Vite 5.4, JavaScript Vanilla, CSS
-- **Observabilidad:** Prometheus, Grafana, Jaeger (OpenTelemetry), ELK Stack (Elasticsearch 8.13 + Logstash + Kibana)
-- **Infraestructura:** Docker (multi-stage), Kubernetes, GitLab CI/CD
-- **Seguridad:** Spring Security + JWT (HS256), Semgrep, OWASP ZAP, Trivy, Gitleaks
+- Permitir la comunicación estructurada entre servicios  
+- Manejar fallos de manera controlada (resiliencia)  
+- Monitorear el comportamiento del sistema en tiempo real (observabilidad)  
+- Proteger los endpoints críticos (seguridad básica)  
 
 ---
 
-## 📚 Tabla de Contenidos
+## Arquitectura General del Sistema
+El sistema está compuesto por múltiples componentes desacoplados que interactúan entre sí:
 
-### Arquitectura y Diseño
-| Página | Descripción |
-|--------|-------------|
-| [[Arquitectura del Sistema]] | Evolución de monolito a SOA, componentes, principios SOLID y patrones aplicados |
-| [[Comunicación entre Servicios]] | Protocolo REST, flujo de interacción entre ventas ↔ usuarios, endpoints |
-| [[Resiliencia del Sistema]] | Circuit Breaker, Retry, Fallback con Resilience4j — configuración y comportamiento |
-| [[Observabilidad]] | Estrategia de monitoreo: Prometheus, Grafana, Jaeger, ELK Stack |
-| [[Seguridad]] | Autenticación JWT, Spring Security, DevSecOps y seguridad en Kubernetes |
+### Frontend (Cliente Web)
+Interfaz de usuario que permite la interacción con los servicios del sistema.
 
-### Construcción y Calidad (Entrega 3)
-| Página | Descripción |
-|--------|-------------|
-| [[Pruebas Automatizadas]] | Estrategia TDD, pruebas unitarias, integración (WireMock), API (Newman), carga (k6), GUI (Cypress), cobertura JaCoCo |
-| [[Pipeline CI-CD]] | Pipeline de 8 stages en GitLab CI, paralelismo, artefactos y despliegue automatizado |
-| [[DevSecOps]] | SAST (Semgrep), DAST (OWASP ZAP), SCA (Dependency-Check), secrets scanning, Trivy |
-| [[Infraestructura y Despliegue]] | Docker multi-stage, Kubernetes (Deployments, Services, Ingress, NetworkPolicies, RBAC) |
+![Frontend UniMarket](imagenes/front.jpeg)
 
-### Modelos Arquitectónicos
-| Página | Descripción |
-|--------|-------------|
-| [[Modelo 4+1]] | Vistas: Lógica, Desarrollo, Procesos, Física, Escenarios — con diagramas Mermaid |
-| [[Modelo C4]] | Niveles 1 (Contexto), 2 (Contenedores), 3 (Componentes) — con diagramas Mermaid |
+### Microservicio de Usuarios
+Encargado de gestionar la información de los usuarios, incluyendo validación y perfiles.
 
-### Retos y Evidencias
-| Página | Descripción |
-|--------|-------------|
-| [[Retos Técnicos y Decisiones]] | Problemas enfrentados, decisiones de diseño tomadas y lecciones aprendidas |
-| [[Evidencias]] | Referencias a reportes, capturas y artefactos que demuestran el cumplimiento |
+### Microservicio de Ventas
+Responsable de la lógica de negocio relacionada con la creación de ventas y el cálculo de comisiones.
+
+### Comunicación entre Servicios (REST)
+El microservicio de ventas consume información del microservicio de usuarios mediante endpoints REST, evidenciando una arquitectura orientada a servicios.
+
+### Infraestructura de Observabilidad
+Integración con herramientas como Prometheus, Grafana y Jaeger para monitoreo, métricas y trazabilidad del sistema.
+
+---
+
+## Tecnologías Utilizadas
+
+### Backend
+- Java + Spring Boot  
+- APIs REST  
+- Maven  
+
+### Frontend
+- JavaScript (Vite)  
+
+### Observabilidad
+- Prometheus (recolección de métricas)  
+- Grafana (visualización de datos)  
+- Jaeger (tracing distribuido)  
+
+### Infraestructura
+- Docker & Docker Compose  
+
+---
+
+## Enfoque del Proyecto
+Este proyecto no se centra en la creación de nuevas funcionalidades de negocio, sino en la evolución arquitectónica del sistema, alineándose con estándares modernos de desarrollo de software.
+
+Se busca demostrar:
+
+- Separación de responsabilidades mediante servicios  
+- Interacción real entre componentes distribuidos  
+- Implementación de mecanismos de tolerancia a fallos  
+- Monitoreo del sistema en tiempo de ejecución  
+- Protección de recursos críticos  
+
+---
+
+## Contenido de la Documentación
+A continuación se presentan las secciones que documentan la evolución del sistema:
+
+- [[Arquitectura del Sistema]]  
+- [[Comunicación entre Servicios]]  
+- [[Resiliencia del Sistema]]  
+- [[Observabilidad]]  
+- [[Seguridad]]  
+
+---
+
+## Resultado Esperado
+Al finalizar esta fase, UniMarket evoluciona hacia una arquitectura más cercana a entornos reales, capaz de:
+
+- Comunicar servicios de forma eficiente  
+- Manejar fallos sin afectar la experiencia del usuario  
+- Proporcionar visibilidad del sistema en tiempo real  
+- Proteger funcionalidades críticas  
+- Escalar de forma modular y mantenible  
