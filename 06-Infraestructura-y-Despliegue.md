@@ -140,4 +140,6 @@ kubectl rollout restart deployment unimarket-frontend -n unimarket
 
 ![Pods creados por GitLab Runner durante el deploy](imagenes/podscreadosgitlabrunerdepploy.png)
 
+![Pipeline ampliado — Dos opciones de deploy](imagenes/pipelineampliadosepuedeverlasdosopcionesdedeploy.png)
+
 > **Nota sobre Alta Disponibilidad:** Los comandos `rollout restart` de K8s garantizan **Zero-Downtime Deployments**. Los Pods nuevos se inician y deben pasar el `readinessProbe` antes de que Kubernetes comience a destruir los Pods viejos, garantizando que los usuarios no experimenten cortes de servicio durante las actualizaciones.

@@ -41,6 +41,8 @@ graph LR
     end
 ```
 
+![Pipeline CI/CD en GitHub](imagenes/pipelinegithub.png)
+
 ---
 
 ## 2. Detalle de los Stages (Los 8 Pasos)
